@@ -793,7 +793,6 @@ endif
 $(BIN)/SDL/%.dll:
 	-@$(MKDIR) -p $(dir $@)
 	@$(eval MATCH := $(shell where "$(LIB)":$(notdir $@)))
-	$(info MATCH := $(shell where "$(LIB)":$(notdir $@)))
 	$(CP) "$(MATCH)" $@
 
 # Tester
