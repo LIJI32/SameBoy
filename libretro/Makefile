@@ -1,7 +1,7 @@
 STATIC_LINKING := 0
 AR             := ar
 
-CFLAGS := -Wall $(CFLAGS)
+CFLAGS := -Wall $(LIBRETRO_CFLAGS)
 
 GIT_VERSION ?= " $(shell git rev-parse --short HEAD || echo unknown)"
 ifneq ($(GIT_VERSION)," unknown")
@@ -46,10 +46,6 @@ endif
 	endif
 else ifneq ($(findstring MINGW,$(shell uname -a)),)
 	system_platform = win
-endif
-
-ifeq ($(platform), win)
-	INCFLAGS += -I Windows
 endif
 
 CORE_DIR     = ..
@@ -351,6 +347,9 @@ else
 endif
 
 include Makefile.common
+ifeq ($(platform), win)
+	INCFLAGS += -I ../Windows
+endif
 
 CFLAGS += -DGB_VERSION=\"$(VERSION)\" -DGB_COPYRIGHT_YEAR=\"$(COPYRIGHT_YEAR)\"
 
