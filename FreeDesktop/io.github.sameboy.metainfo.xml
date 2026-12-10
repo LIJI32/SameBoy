@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sameboy</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>SameBoy</name>
+  <summary>Game Boy and Game Boy Color emulator</summary>
+
+  <description>
+    <p>
+      SameBoy is an open source Game Boy (DMG) and Game Boy Color (CGB) emulator,
+      written in portable C. It focuses on extreme accuracy while remaining
+      usable and fast.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Accurate emulation of the Game Boy and Game Boy Color</li>
+      <li>High quality 96KHz audio</li>
+      <li>Battery save, save state and rewind support</li>
+      <li>Real time clock emulation</li>
+      <li>Support for Game Boy Camera and Game Boy Printer</li>
+      <li>Advanced text-based debugger with an expression evaluator</li>
+      <li>Open source boot ROMs, including full color palette emulation</li>
+      <li>Several scaling algorithms and optional frame blending</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">sameboy.desktop</launchable>
+
+  <url type="homepage">https://sameboy.github.io/</url>
+  <url type="bugtracker">https://github.com/LIJI32/SameBoy/issues</url>
+  <url type="vcs-browser">https://github.com/LIJI32/SameBoy</url>
+
+  <developer id="io.github.liji32">
+    <name>Lior Halphon</name>
+  </developer>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Playing a Game Boy Color game</caption>
+      <image>https://sameboy.github.io/screenshots/zelda.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Emulator preferences</caption>
+      <image>https://sameboy.github.io/screenshots/preferences.png</image>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="1.0.5" date="2026-11-02"/>
+  </releases>
+
+  <content_rating type="oars-1.1"/>
+
+  <categories>
+    <category>Game</category>
+    <category>Emulator</category>
+  </categories>
+
+  <keywords>
+    <keyword>game boy</keyword>
+    <keyword>gameboy</keyword>
+    <keyword>gbc</keyword>
+    <keyword>emulator</keyword>
+  </keywords>
+
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>gamepad</control>
+  </supports>
+
+  <provides>
+    <binary>sameboy</binary>
+    <mediatype>application/x-gameboy-rom</mediatype>
+    <mediatype>application/x-gameboy-color-rom</mediatype>
+    <mediatype>application/x-gameboy-isx</mediatype>
+  </provides>
+</component>
