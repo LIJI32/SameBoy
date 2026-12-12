@@ -19,6 +19,101 @@ extern "C" {
 #endif
 #endif
 
+#ifndef GB_DISABLE_DEBUGGER
+#define GB_DISABLE_DEBUGGER_FIELDS                                                         \
+        /*** Debugger ***/                                                                 \
+        volatile bool debug_stopped, debug_disable;                                        \
+        bool debug_fin_command, debug_next_command;                                        \
+        bool debug_active; /* Cached value determining if GB_debugger_run does anything */ \
+        bool help_shown;                                                                   \
+        uint32_t backstep_instructions;                                                    \
+                                                                                           \
+        /* Breakpoints */                                                                  \
+        uint16_t n_breakpoints;                                                            \
+        struct GB_breakpoint_s *breakpoints;                                               \
+        bool has_jump_to_breakpoints, has_software_breakpoints;                            \
+        void *nontrivial_jump_state;                                                       \
+        bool non_trivial_jump_breakpoint_occured;                                          \
+                                                                                           \
+        signed debug_call_depth;                                                           \
+        uint16_t sp_for_call_depth[0x200]; /* Should be much more than enough */           \
+        uint16_t addr_for_call_depth[0x200];                                               \
+                                                                                           \
+        /* Backtrace */                                                                    \
+        unsigned backtrace_size;                                                           \
+        uint16_t backtrace_sps[0x200];                                                     \
+        struct {                                                                           \
+            uint16_t bank;                                                                 \
+            uint16_t addr;                                                                 \
+        } backtrace_returns[0x200];                                                        \
+                                                                                           \
+        /* Watchpoints */                                                                  \
+        uint16_t n_watchpoints;                                                            \
+        struct GB_watchpoint_s *watchpoints;                                               \
+                                                                                           \
+        /* Symbol tables */                                                                \
+        GB_symbol_map_t **bank_symbols;                                                    \
+        size_t n_symbol_maps;                                                              \
+        GB_reversed_symbol_map_t reversed_symbol_map;                                      \
+                                                                                           \
+        /* Ticks command */                                                                \
+        uint64_t debugger_ticks;                                                           \
+        uint64_t absolute_debugger_ticks;                                                  \
+                                                                                           \
+        /* Undo */                                                                         \
+        uint8_t *undo_state;                                                               \
+        const char *undo_label;                                                            \
+                                                                                           \
+        /* Callbacks */                                                                    \
+        GB_debugger_reload_callback_t debugger_reload_callback;                            \
+                                                                                           \
+        /* CPU usage */                                                                    \
+        uint32_t current_frame_idle_cycles, current_frame_busy_cycles;                     \
+        uint32_t last_frame_idle_cycles, last_frame_busy_cycles;                           \
+                                                                                           \
+        uint32_t current_second_idle_cycles, current_second_busy_cycles;                   \
+        uint32_t last_second_idle_cycles, last_second_busy_cycles;                         \
+        uint8_t usage_frame_count;
+#else
+#define GB_DISABLE_DEBUGGER_FIELDS
+#endif
+
+#ifndef GB_DISABLE_REWIND
+#define GB_DISABLE_REWIND_FIELDS                                      \
+        size_t rewind_buffer_length;                                  \
+        size_t rewind_state_size;                                     \
+        struct {                                                      \
+            uint8_t *key_state;                                       \
+            uint8_t *compressed_states[GB_REWIND_FRAMES_PER_KEY];     \
+            uint32_t instruction_count[GB_REWIND_FRAMES_PER_KEY + 1]; \
+            unsigned pos;                                             \
+        } *rewind_sequences; /* lasts about 4 seconds */              \
+        size_t rewind_pos;                                            \
+        bool rewind_disable_invalidation;
+#else
+#define GB_DISABLE_REWIND_FIELDS
+#endif
+
+#ifndef GB_DISABLE_CHEATS
+#define GB_DISABLE_CHEATS_FIELDS \
+        bool cheat_enabled;      \
+        size_t cheat_count;      \
+        GB_cheat_t **cheats;     \
+        GB_cheat_hash_t *cheat_hash[256];
+#else
+#define GB_DISABLE_CHEATS_FIELDS
+#endif
+
+#ifndef GB_DISABLE_CHEAT_SEARCH
+#define GB_DISABLE_CHEAT_SEARCH_FIELDS \
+        uint8_t *cheat_search_data;    \
+        uint8_t *cheat_search_bitmap;  \
+        size_t cheat_search_count;     \
+        GB_cheat_search_data_type_t cheat_search_data_type;
+#else
+#define GB_DISABLE_CHEAT_SEARCH_FIELDS
+#endif
+
 #include "model.h"
 #include "defs.h"
 #include "save_state.h"
@@ -742,75 +837,10 @@ struct GB_gameboy_internal_s {
         GB_lcd_line_callback_t lcd_line_callback;
         GB_lcd_status_callback_t lcd_status_callback;
                
-#ifndef GB_DISABLE_DEBUGGER
-        /*** Debugger ***/
-        volatile bool debug_stopped, debug_disable;
-        bool debug_fin_command, debug_next_command;
-        bool debug_active; // Cached value determining if GB_debugger_run does anything
-        bool help_shown;
-        uint32_t backstep_instructions;
+        GB_DISABLE_DEBUGGER_FIELDS
 
-        /* Breakpoints */
-        uint16_t n_breakpoints;
-        struct GB_breakpoint_s *breakpoints;
-        bool has_jump_to_breakpoints, has_software_breakpoints;
-        void *nontrivial_jump_state;
-        bool non_trivial_jump_breakpoint_occured;
-
-        signed debug_call_depth;
-        uint16_t sp_for_call_depth[0x200]; /* Should be much more than enough */
-        uint16_t addr_for_call_depth[0x200];
-
-        /* Backtrace */
-        unsigned backtrace_size;
-        uint16_t backtrace_sps[0x200];
-        struct {
-            uint16_t bank;
-            uint16_t addr;
-        } backtrace_returns[0x200];
-
-        /* Watchpoints */
-        uint16_t n_watchpoints;
-        struct GB_watchpoint_s *watchpoints;
-
-        /* Symbol tables */
-        GB_symbol_map_t **bank_symbols;
-        size_t n_symbol_maps;
-        GB_reversed_symbol_map_t reversed_symbol_map;
-
-        /* Ticks command */
-        uint64_t debugger_ticks;
-        uint64_t absolute_debugger_ticks;
-               
-        /* Undo */
-        uint8_t *undo_state;
-        const char *undo_label;
-               
-        /* Callbacks */
-        GB_debugger_reload_callback_t debugger_reload_callback;
-               
-        /* CPU usage */
-        uint32_t current_frame_idle_cycles, current_frame_busy_cycles;
-        uint32_t last_frame_idle_cycles, last_frame_busy_cycles;
-        
-        uint32_t current_second_idle_cycles, current_second_busy_cycles;
-        uint32_t last_second_idle_cycles, last_second_busy_cycles;
-        uint8_t usage_frame_count;
-#endif
-
-#ifndef GB_DISABLE_REWIND
         /* Rewind */
-        size_t rewind_buffer_length;
-        size_t rewind_state_size;
-        struct {
-            uint8_t *key_state;
-            uint8_t *compressed_states[GB_REWIND_FRAMES_PER_KEY];
-            uint32_t instruction_count[GB_REWIND_FRAMES_PER_KEY + 1];
-            unsigned pos;
-        } *rewind_sequences; // lasts about 4 seconds
-        size_t rewind_pos;
-        bool rewind_disable_invalidation;
-#endif
+	GB_DISABLE_REWIND_FIELDS
                
         /* SGB - saved and allocated optionally */
         GB_sgb_t *sgb;
@@ -819,19 +849,9 @@ struct GB_gameboy_internal_s {
         double sgb_intro_sweep_phase;
         double sgb_intro_sweep_previous_sample;
                
-#ifndef GB_DISABLE_CHEATS
        /* Cheats */
-        bool cheat_enabled;
-        size_t cheat_count;
-        GB_cheat_t **cheats;
-        GB_cheat_hash_t *cheat_hash[256];
-#endif
-#ifndef GB_DISABLE_CHEAT_SEARCH
-        uint8_t *cheat_search_data;
-        uint8_t *cheat_search_bitmap;
-        size_t cheat_search_count;
-        GB_cheat_search_data_type_t cheat_search_data_type;
-#endif
+        GB_DISABLE_CHEATS_FIELDS
+        GB_DISABLE_CHEAT_SEARCH_FIELDS
 
         /* Misc */
         bool turbo;
