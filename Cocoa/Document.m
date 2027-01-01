@@ -1295,16 +1295,6 @@ again:;
     return fileName;
 }
 
-static bool is_path_writeable(const char *path)
-{
-    if (!access(path, W_OK)) return true;
-    int fd = creat(path, 0644);
-    if (fd == -1) return false;
-    close(fd);
-    unlink(path);
-    return true;
-}
-
 - (int)loadROM
 {
     __block int ret = 0;
@@ -1333,11 +1323,6 @@ static bool is_path_writeable(const char *path)
             }
             else {
                 ret = GB_load_rom(&_gb, [fileName UTF8String]);
-            }
-        }
-        if (GB_save_battery_size(&_gb)) {
-            if (!is_path_writeable(self.savPath.UTF8String)) {
-                GB_log(&_gb, "The save path for this ROM is not writeable, progress will not be saved.\n");
             }
         }
         GB_load_battery(&_gb, self.savPath.UTF8String);

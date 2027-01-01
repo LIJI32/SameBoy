@@ -5,7 +5,12 @@
 #include <string.h>
 #include <errno.h>
 #include <stdarg.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <wchar.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/select.h>
 #include <unistd.h>
 #endif
@@ -853,7 +858,9 @@ int GB_save_battery_to_buffer(GB_gameboy_t *gb, uint8_t *buffer, size_t size)
 
     if (size < GB_save_battery_size(gb)) return EIO;
 
-    memcpy(buffer, gb->mbc_ram, gb->mbc_ram_size);
+    if (gb->mbc_ram_size) {
+        memcpy(buffer, gb->mbc_ram, gb->mbc_ram_size);
+    }
 
     if (gb->cartridge_type->mbc_type == GB_TPP1) {
         buffer += gb->mbc_ram_size;
@@ -893,69 +900,205 @@ int GB_save_battery_to_buffer(GB_gameboy_t *gb, uint8_t *buffer, size_t size)
     return 0;
 }
 
+#if defined(__LIBRETRO__) && !defined(_WIN32) && !defined(O_NOFOLLOW)
+static int write_battery_file(const char *path, const uint8_t *buffer, size_t size)
+{
+    /* The libretro frontend persists battery data through GB_save_battery_to_buffer. */
+    return ENOSYS;
+}
+#elif defined(_WIN32)
+static int windows_error_to_errno(DWORD error)
+{
+    switch (error) {
+        case ERROR_FILE_NOT_FOUND:
+        case ERROR_PATH_NOT_FOUND:
+            return ENOENT;
+        case ERROR_ACCESS_DENIED:
+        case ERROR_SHARING_VIOLATION:
+        case ERROR_LOCK_VIOLATION:
+            return EACCES;
+        case ERROR_FILE_EXISTS:
+        case ERROR_ALREADY_EXISTS:
+            return EEXIST;
+        case ERROR_DISK_FULL:
+            return ENOSPC;
+        case ERROR_NOT_ENOUGH_MEMORY:
+        case ERROR_OUTOFMEMORY:
+            return ENOMEM;
+        default:
+            return EIO;
+    }
+}
+
+static bool is_single_link_regular_file(HANDLE file)
+{
+    BY_HANDLE_FILE_INFORMATION information;
+    return GetFileType(file) == FILE_TYPE_DISK &&
+        GetFileInformationByHandle(file, &information) &&
+        !(information.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) &&
+        information.nNumberOfLinks == 1;
+}
+
+static int write_battery_file(const char *path, const uint8_t *buffer, size_t size)
+{
+    wchar_t destination[MAX_PATH];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, destination, MAX_PATH)) {
+        return EINVAL;
+    }
+
+    HANDLE existing = CreateFileW(destination,
+                                  FILE_READ_ATTRIBUTES,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  NULL,
+                                  OPEN_EXISTING,
+                                  FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                                  NULL);
+    if (existing != INVALID_HANDLE_VALUE) {
+        bool valid = is_single_link_regular_file(existing);
+        CloseHandle(existing);
+        if (!valid) return EINVAL;
+    }
+    else {
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND) return windows_error_to_errno(error);
+    }
+
+    /* Use the same directory even for drive-relative paths. */
+    wchar_t temporary[MAX_PATH], *name;
+    DWORD length = GetFullPathNameW(destination, MAX_PATH, temporary, &name);
+    if (!length || length >= MAX_PATH || !name) return EINVAL;
+
+    HANDLE file;
+    DWORD seed = GetCurrentProcessId() ^ GetTickCount();
+    size_t available = MAX_PATH - (name - temporary);
+    for (unsigned attempt = 0; ; attempt++) {
+        if (attempt == 256) return EEXIST;
+        int count = _snwprintf(name, available, L".sb%08lx", (unsigned long)(seed + attempt));
+        if (count < 0 || (size_t)count >= available) return ENAMETOOLONG;
+        file = CreateFileW(temporary, GENERIC_WRITE | FILE_READ_ATTRIBUTES, 0, NULL,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file != INVALID_HANDLE_VALUE) break;
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_EXISTS && error != ERROR_ALREADY_EXISTS) {
+            return windows_error_to_errno(error);
+        }
+    }
+
+    int ret = 0;
+    DWORD written;
+    if (!is_single_link_regular_file(file)) {
+        ret = EINVAL;
+    }
+    else if (!WriteFile(file, buffer, (DWORD)size, &written, NULL)) {
+        ret = windows_error_to_errno(GetLastError());
+    }
+    else if (written != size) {
+        ret = EIO;
+    }
+    if (!CloseHandle(file) && !ret) {
+        ret = windows_error_to_errno(GetLastError());
+    }
+    if (!ret && !MoveFileExW(temporary, destination, MOVEFILE_REPLACE_EXISTING)) {
+        ret = windows_error_to_errno(GetLastError());
+    }
+    if (ret) {
+        DeleteFileW(temporary);
+    }
+    return ret;
+}
+#else
+static int write_battery_file(const char *path, const uint8_t *buffer, size_t size)
+{
+    struct stat destination_stat;
+    bool destination_exists = false;
+    if (lstat(path, &destination_stat) == 0) {
+        destination_exists = true;
+        if (!S_ISREG(destination_stat.st_mode) || destination_stat.st_nlink != 1) {
+            return EINVAL;
+        }
+        /* Replacing a directory entry must still respect a read-only save. */
+        int existing = open(path, O_WRONLY | O_NONBLOCK | O_NOFOLLOW);
+        if (existing == -1) return errno;
+        close(existing);
+    }
+    else if (errno != ENOENT) {
+        return errno;
+    }
+
+    const char *separator = strrchr(path, '/');
+    size_t directory_length = separator ? (size_t)(separator - path + 1) : 0;
+    static const char temporary_name[] = ".sameboy-save-XXXXXX";
+    char *temporary = malloc(directory_length + sizeof(temporary_name));
+    if (!temporary) return ENOMEM;
+    memcpy(temporary, path, directory_length);
+    memcpy(temporary + directory_length, temporary_name, sizeof(temporary_name));
+
+    int fd = mkstemp(temporary);
+    if (fd == -1) {
+        int ret = errno;
+        free(temporary);
+        return ret;
+    }
+
+    int ret = 0;
+    struct stat temporary_stat;
+    if (fstat(fd, &temporary_stat) == -1) {
+        ret = errno;
+    }
+    else if (!S_ISREG(temporary_stat.st_mode) || temporary_stat.st_nlink != 1) {
+        ret = EINVAL;
+    }
+    else {
+        size_t written = 0;
+        while (written < size) {
+            ssize_t count = write(fd, buffer + written, size - written);
+            if (count == -1 && errno == EINTR) continue;
+            if (count <= 0) {
+                ret = count == 0 ? EIO : errno;
+                break;
+            }
+            written += count;
+        }
+    }
+
+    if (!ret && destination_exists && fchmod(fd, destination_stat.st_mode & 0777) == -1) {
+        ret = errno;
+    }
+    if (close(fd) == -1 && !ret) {
+        ret = errno;
+    }
+    if (!ret && rename(temporary, path) == -1) {
+        ret = errno;
+    }
+    if (ret) {
+        unlink(temporary);
+    }
+
+    free(temporary);
+    return ret;
+}
+#endif
+
 int GB_save_battery(GB_gameboy_t *gb, const char *path)
 {
     GB_ASSERT_NOT_RUNNING_OTHER_THREAD(gb)
 
-    if (!gb->cartridge_type->has_battery) return 0; // Nothing to save.
-    if (gb->cartridge_type->mbc_type == GB_TPP1 && !(gb->rom[0x153] & 8)) return 0; // Nothing to save.
-    if (gb->mbc_ram_size == 0 && !gb->cartridge_type->has_rtc) return 0; /* Claims to have battery, but has no RAM or RTC */
-    FILE *f = fopen(path, "wb");
-    if (!f) {
-        GB_attributed_log(gb, GB_LOG_ERROR, "Could not open battery save: %s.\n", strerror(errno));
-        return errno;
-    }
+    size_t size = GB_save_battery_size(gb);
+    if (!size) return 0;
 
-    if (fwrite(gb->mbc_ram, 1, gb->mbc_ram_size, f) != gb->mbc_ram_size) {
-        fclose(f);
-        return EIO;
-    }
-    if (gb->cartridge_type->mbc_type == GB_TPP1) {
-        tpp1_rtc_save_t rtc_save;
-        fill_tpp1_save_data(gb, &rtc_save);
-        
-        if (fwrite(&rtc_save, sizeof(rtc_save), 1, f) != 1) {
-            fclose(f);
-            return EIO;
-        }
-    }
-    else if (gb->cartridge_type->mbc_type == GB_HUC3) {
-        GB_huc3_rtc_time_t rtc_save = {
-            LE64(gb->last_rtc_second),
-            LE16(gb->huc3.minutes),
-            LE16(gb->huc3.days),
-            LE16(gb->huc3.alarm_minutes),
-            LE16(gb->huc3.alarm_days),
-            gb->huc3.alarm_enabled,
-        };
+    uint8_t *buffer = malloc(size);
+    if (!buffer) return ENOMEM;
 
-        if (fwrite(&rtc_save, sizeof(rtc_save), 1, f) != 1) {
-            fclose(f);
-            return EIO;
-        }
+    int ret = GB_save_battery_to_buffer(gb, buffer, size);
+    if (!ret) {
+        ret = write_battery_file(path, buffer, size);
     }
-    else if (gb->cartridge_type->has_rtc) {
-        rtc_save_t rtc_save = {{{{0,}},},};
-        rtc_save.vba64.rtc_real.seconds = gb->rtc_real.seconds;
-        rtc_save.vba64.rtc_real.minutes = gb->rtc_real.minutes;
-        rtc_save.vba64.rtc_real.hours = gb->rtc_real.hours;
-        rtc_save.vba64.rtc_real.days = gb->rtc_real.days;
-        rtc_save.vba64.rtc_real.high = gb->rtc_real.high;
-        rtc_save.vba64.rtc_latched.seconds = gb->rtc_latched.seconds;
-        rtc_save.vba64.rtc_latched.minutes = gb->rtc_latched.minutes;
-        rtc_save.vba64.rtc_latched.hours = gb->rtc_latched.hours;
-        rtc_save.vba64.rtc_latched.days = gb->rtc_latched.days;
-        rtc_save.vba64.rtc_latched.high = gb->rtc_latched.high;
-        rtc_save.vba64.last_rtc_second = LE64(time(NULL));
-        if (fwrite(&rtc_save.vba64, 1, sizeof(rtc_save.vba64), f) != sizeof(rtc_save.vba64)) {
-            fclose(f);
-            return EIO;
-        }
+    free(buffer);
 
+    if (ret) {
+        GB_attributed_log(gb, GB_LOG_ERROR, "Could not save battery: %s.\n", strerror(ret));
     }
-
-    fclose(f);
-    return 0;
+    return ret;
 }
 
 static void load_tpp1_save_data(GB_gameboy_t *gb, const tpp1_rtc_save_t *data)

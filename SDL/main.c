@@ -5,7 +5,6 @@
 #include <unistd.h>
 #include <errno.h>
 #include <limits.h>
-#include <fcntl.h>
 #include <SDL.h>
 #include <Core/gb.h>
 #include "open_dialog/open_dialog.h"
@@ -1058,16 +1057,6 @@ static void load_boot_rom(GB_gameboy_t *gb, GB_boot_rom_t type)
     }
 }
 
-static bool is_path_writeable(const char *path)
-{
-    if (!access(path, W_OK)) return true;
-    int fd = creat(path, 0644);
-    if (fd == -1) return false;
-    close(fd);
-    unlink(path);
-    return true;
-}
-
 static void debugger_reload_callback(GB_gameboy_t *gb)
 {
     size_t path_length = strlen(filename);
@@ -1242,12 +1231,7 @@ restart:;
     replace_extension(filename, path_length, battery_save_path, ".sav");
     battery_save_path_ptr = battery_save_path;
     GB_load_battery(&gb, battery_save_path);
-    if (GB_save_battery_size(&gb)) {
-        if (!is_path_writeable(battery_save_path)) {
-            GB_log(&gb, "The save path for this ROM is not writeable, progress will not be saved.\n");
-        }
-    }
-    
+
     char cheat_path[path_length + 5];
     replace_extension(filename, path_length, cheat_path, ".cht");
     // Remove all cheats before loading, so they're cleared even if loading fails.
