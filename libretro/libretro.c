@@ -1949,7 +1949,7 @@ bool iretro_persistent_unserialize(const void *data, size_t len)
 const char *iretro_query_metadata(const char *key)
 {
     if (strcmp(key, IRETRO_METADATA_KEY_COPYRIGHT) == 0) {
-        return "Copyright © 2015-" GB_COPYRIGHT_YEAR "\n";
+        return "Copyright Lior Halphon © 2015-" GB_COPYRIGHT_YEAR;
     }
     if (strcmp(key, IRETRO_METADATA_KEY_CONSOLES) == 0) {
         return "Nintendo;Game Boy,Nintendo;Super Game Boy,Nintendo;Game Boy Color";
