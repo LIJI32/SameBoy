@@ -2429,7 +2429,16 @@ void run_gui(bool is_running)
             switch (event.type) {
                 case SDL_KEYDOWN:
                     if (gui_state == WAITING_FOR_KEY) break;
-                    if (event.key.keysym.mod != 0) break;
+                    {
+                        // Ignore Caps/Num Lock being on, and when the key pressed is itself a modifier (Shift, Ctrl,
+                        // Alt, Super), don't treat it as held, so a modifier bound to a button still works in the menu
+                        SDL_Keymod held_modifiers = event.key.keysym.mod & ~(KMOD_NUM | KMOD_CAPS | KMOD_MODE);
+                        if (event.key.keysym.scancode >= SDL_SCANCODE_LCTRL &&
+                            event.key.keysym.scancode <= SDL_SCANCODE_RGUI) {
+                            held_modifiers = KMOD_NONE;
+                        }
+                        if (held_modifiers != KMOD_NONE) break;
+                    }
                     switch (event.key.keysym.scancode) {
                         // Do not remap these keys to prevent deadlocking
                         case SDL_SCANCODE_ESCAPE:
