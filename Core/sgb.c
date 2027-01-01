@@ -608,7 +608,7 @@ void GB_sgb_render(GB_gameboy_t *gb, bool incomplete)
                     data = gb->sgb->ram_palettes;
                     break;
                 case TRANSFER_BORDER_DATA:
-                    size = 0x88;
+                    size = 0x86; // Tilemap and palettes 4-6, the SGB ignores palette 7
                     data = gb->sgb->pending_border.raw_data;
                     break;
                 case TRANSFER_ATTRIBUTES:
