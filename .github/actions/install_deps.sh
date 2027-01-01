@@ -1,7 +1,7 @@
 case `echo $1 | cut -d '-' -f 1` in
         ubuntu)
                 sudo apt-get -qq update
-                sudo apt-get install -yq bison libpng-dev pkg-config libsdl2-dev libgdk-pixbuf2.0-dev
+                sudo apt-get install -yq bison libpng-dev pkg-config libsdl2-dev libgdk-pixbuf-2.0-dev
                 (
                 cd `mktemp -d`
                 curl -L https://github.com/gbdev/rgbds/archive/v0.9.4.zip > rgbds.zip
